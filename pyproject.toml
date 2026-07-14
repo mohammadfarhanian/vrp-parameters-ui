@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vrp-parameters-ui"
+version = "1.0.0"
+description = "Streamlit dashboard for managing region and hub-level VRP parameters"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.8,<3.0",
+    "streamlit>=1.38,<2.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["vrp_ui*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
