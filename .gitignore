@@ -21,3 +21,7 @@ htmlcov/
 .vscode/
 .idea/
 *.swp
+
+# Runtime storage sidecar files
+*.json.lock
+.*.json.*.tmp
