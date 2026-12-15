@@ -25,3 +25,6 @@ htmlcov/
 # Runtime storage sidecar files
 *.json.lock
 .*.json.*.tmp
+
+# Mutable demonstration storage
+/data/demo_store.json

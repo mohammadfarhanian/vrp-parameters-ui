@@ -1,5 +1,3 @@
-import csv
-import io
 import json
 import os
 from collections import defaultdict
@@ -7,7 +5,12 @@ from pathlib import Path
 
 import streamlit as st
 
-from vrp_ui.models import ParameterDefinition, Region
+from vrp_ui.configuration import (
+    effective_parameters,
+    history_csv,
+    region_snapshot,
+)
+from vrp_ui.models import ParameterDefinition
 from vrp_ui.repository import JsonRepository, load_definitions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -135,38 +138,6 @@ def render_hub_form(
     return updated
 
 
-def history_csv(rows: list[dict[str, object]]) -> str:
-    if not rows:
-        return ""
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=list(rows[0]))
-    writer.writeheader()
-    writer.writerows(rows)
-    return buffer.getvalue()
-
-
-def region_snapshot(region: Region) -> dict[str, object]:
-    hubs = []
-    for hub in region.hubs:
-        effective = dict(region.parameters)
-        effective.update(hub.overrides)
-        hubs.append(
-            {
-                "id": hub.id,
-                "name": hub.name,
-                "overrides": hub.overrides,
-                "effective_parameters": effective,
-            }
-        )
-    return {
-        "id": region.id,
-        "name": region.name,
-        "effective_hour": region.effective_hour,
-        "parameters": region.parameters,
-        "hubs": hubs,
-    }
-
-
 def main() -> None:
     st.set_page_config(
         page_title="VRP Parameters UI",
@@ -220,8 +191,7 @@ def main() -> None:
         )
         if selected_hub_name != "None":
             hub = next(item for item in region.hubs if item.name == selected_hub_name)
-            effective = dict(region.parameters)
-            effective.update(hub.overrides)
+            effective = effective_parameters(region, hub)
             left, right = st.columns(2)
             with left:
                 st.markdown("**Overrides**")
@@ -232,7 +202,7 @@ def main() -> None:
 
         st.download_button(
             "Download region snapshot",
-            data=json.dumps(snapshot, indent=2),
+            data=json.dumps(snapshot, indent=2, allow_nan=False),
             file_name=f"{region.id}-parameters.json",
             mime="application/json",
         )
