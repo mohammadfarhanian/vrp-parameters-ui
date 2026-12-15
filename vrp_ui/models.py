@@ -1,6 +1,26 @@
-from typing import Literal
+from math import isfinite
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
+
+
+def validate_number(value: object) -> float:
+    """Accept real, finite configuration numbers."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Expected a numeric value")
+
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("Expected a finite numeric value") from exc
+
+    if not isfinite(number):
+        raise ValueError("Expected a finite numeric value")
+
+    return number
+
+
+FiniteNumber = Annotated[float, BeforeValidator(validate_number)]
 
 
 class ParameterDefinition(BaseModel):
@@ -9,10 +29,10 @@ class ParameterDefinition(BaseModel):
     description: str
     category: str
     unit: str | None = None
-    minimum: float
-    maximum: float
-    step: float = Field(gt=0)
-    default: float
+    minimum: FiniteNumber
+    maximum: FiniteNumber
+    step: FiniteNumber = Field(gt=0)
+    default: FiniteNumber
 
     @model_validator(mode="after")
     def validate_range(self) -> "ParameterDefinition":
@@ -26,14 +46,14 @@ class ParameterDefinition(BaseModel):
 class Hub(BaseModel):
     id: str
     name: str
-    overrides: dict[str, float] = Field(default_factory=dict)
+    overrides: dict[str, FiniteNumber] = Field(default_factory=dict)
 
 
 class Region(BaseModel):
     id: str
     name: str
     effective_hour: int = Field(ge=0, le=23)
-    parameters: dict[str, float]
+    parameters: dict[str, FiniteNumber]
     hubs: list[Hub] = Field(default_factory=list)
 
 
@@ -46,8 +66,8 @@ class ChangeEvent(BaseModel):
     target_id: str
     target_name: str
     parameter: str
-    old_value: float | None
-    new_value: float | None
+    old_value: FiniteNumber | None
+    new_value: FiniteNumber | None
 
 
 class AppData(BaseModel):
