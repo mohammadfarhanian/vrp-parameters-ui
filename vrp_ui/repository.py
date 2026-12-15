@@ -202,8 +202,10 @@ class JsonRepository:
             self._save(store)
             return len(events)
 
-    def reset(self) -> None:
+    def reset(self, *, expected_revision: str | None = None) -> None:
         with self._transaction():
+            if expected_revision is not None:
+                self._check_revision(self.load(), expected_revision)
             self._save(self._read_store(self.seed_path))
 
     def _save(self, store: AppData) -> None:
