@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Testing and development
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local configuration
+.env
+.streamlit/secrets.toml
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+
+# Runtime storage sidecar files
+*.json.lock
+.*.json.*.tmp
+
+# Mutable demonstration storage
+/data/demo_store.json
