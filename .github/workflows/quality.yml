@@ -1,0 +1,61 @@
+name: Quality checks
+
+on:
+  push:
+    branches:
+      - main
+      - portfolio-cleanup
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install uv==0.13.4
+
+      - name: Verify lockfile
+        run: uv lock --check
+
+      - name: Install locked dependencies
+        run: uv sync --locked --python 3.12
+
+      - name: Ruff lint
+        run: uv run --locked ruff check .
+
+      - name: Ruff formatting
+        run: uv run --locked ruff format --check .
+
+      - name: Regression and Streamlit tests
+        run: uv run --locked python -m pytest -q
+
+      - name: Verify immutable configuration
+        run: |
+          git diff --exit-code -- \
+            data/demo_store.seed.json \
+            data/parameter_definitions.json
+
+      - name: Verify Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker build -t vrp-parameters-ui:ci .
+
+      - name: Verify clean tracked files
+        run: git diff --exit-code
