@@ -1375,7 +1375,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.8,<3.0" },
-    { name = "streamlit", specifier = ">=1.38,<2.0" },
+    { name = "streamlit", specifier = ">=1.68,<2.0" },
 ]
 
 [package.metadata.requires-dev]

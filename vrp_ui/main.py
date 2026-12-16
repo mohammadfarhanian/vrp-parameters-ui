@@ -117,19 +117,122 @@ def parameter_rows(
 def refresh(message: str | None = None) -> None:
     """Discard all drafts and start a fresh snapshot/widget generation."""
     st.session_state.pop("vrp_snapshot", None)
+    st.session_state.pop("vrp_pending_save", None)
+    st.session_state.pop("vrp_save_error", None)
     st.session_state["vrp_epoch"] = st.session_state.get("vrp_epoch", 0) + 1
     if message:
         st.session_state["vrp_flash"] = message
     st.rerun()
 
 
-def report_save_error(exc: Exception) -> None:
+def save_error_message(exc: Exception) -> str:
     if isinstance(exc, StaleConfigurationError):
-        st.error("Your draft is outdated. Reload latest configuration before saving.")
-    elif isinstance(exc, OSError):
-        st.error("Storage operation failed. Check local file permissions and retry.")
+        return "Your draft is outdated. Reload latest configuration before saving."
+    if isinstance(exc, OSError):
+        return "Storage operation failed. Check local file permissions and retry."
+    return f"Configuration was not saved: {exc}"
+
+
+def report_save_error(exc: Exception) -> None:
+    st.error(save_error_message(exc))
+
+
+def change_rows(
+    definitions: list[ParameterDefinition],
+    region: Region,
+    values: dict[str, float],
+    hub: Hub | None = None,
+) -> list[dict[str, str]]:
+    """Describe stored changes, including inherited values for added/removed overrides."""
+    rows = []
+    previous = region.parameters if hub is None else hub.overrides
+    for definition in definitions:
+        key = definition.key
+        old, new = previous.get(key), values.get(key)
+        if old == new:
+            continue
+        action = "Change default" if hub is None else "Change override"
+        if old is None:
+            action = "Add override"
+        elif new is None:
+            action = "Remove override"
+        inherited = f"{region.parameters[key]:g} (inherited)"
+        rows.append(
+            {
+                "Parameter": definition.label,
+                "Unit": definition.unit or "—",
+                "Action": action,
+                "Previous": f"{old:g}" if old is not None else inherited,
+                "Proposed": f"{new:g}" if new is not None else inherited,
+            }
+        )
+    return rows
+
+
+def request_review(
+    definitions: list[ParameterDefinition],
+    region: Region,
+    values: dict[str, float],
+    actor: str,
+    revision: str,
+    hub: Hub | None = None,
+) -> None:
+    rows = change_rows(definitions, region, values, hub)
+    if not rows:
+        st.info("No changes detected")
+        return
+    st.session_state["vrp_pending_save"] = {
+        "region_id": region.id,
+        "hub_id": hub.id if hub is not None else None,
+        "target": region.name if hub is None else f"{region.name} / {hub.name}",
+        "values": dict(values),
+        "actor": actor.strip(),
+        "revision": revision,
+        "rows": rows,
+    }
+
+
+@st.dialog("Confirm configuration changes", width="large", dismissible=False)
+def confirm_changes(repository: JsonRepository) -> None:
+    pending = st.session_state["vrp_pending_save"]
+    st.write(f"Target: {pending['target']}")
+    st.caption(f"Editor: {pending['actor'] or 'local-user'}")
+    st.dataframe(pending["rows"], hide_index=True, width="stretch")
+    if pending["hub_id"] is None:
+        st.caption("Hubs without explicit overrides will inherit the changed defaults.")
     else:
-        st.error(f"Configuration was not saved: {exc}")
+        st.caption("Removing an override restores the inherited region value.")
+    st.caption("Confirming a save discards other unsaved drafts.")
+    cancel, confirm = st.columns(2)
+    if cancel.button("Cancel", key="vrp_cancel_save", width="stretch"):
+        st.session_state.pop("vrp_pending_save", None)
+        st.rerun()
+    if confirm.button("Confirm & save", key="vrp_confirm_save", type="primary", width="stretch"):
+        # Use the frozen review payload, never a later widget value or a fresh revision.
+        try:
+            if pending["hub_id"] is None:
+                count = repository.update_region(
+                    pending["region_id"],
+                    pending["values"],
+                    pending["actor"],
+                    expected_revision=pending["revision"],
+                )
+                noun = "parameter"
+            else:
+                count = repository.update_hub(
+                    pending["region_id"],
+                    pending["hub_id"],
+                    pending["values"],
+                    pending["actor"],
+                    expected_revision=pending["revision"],
+                )
+                noun = "override"
+        except (OSError, ValueError, KeyError) as exc:
+            st.session_state.pop("vrp_pending_save", None)
+            st.session_state["vrp_save_error"] = save_error_message(exc)
+            st.rerun()
+        else:
+            refresh(f"Saved {count} {noun} change(s).")
 
 
 def main() -> None:
@@ -158,6 +261,9 @@ def main() -> None:
     message = st.session_state.pop("vrp_flash", None)
     if message:
         st.success(message)
+    error = st.session_state.pop("vrp_save_error", None)
+    if error:
+        st.error(error)
     if revision != latest[1]:
         st.warning("Stored configuration has changed. This session is showing an older snapshot.")
 
@@ -190,7 +296,9 @@ def main() -> None:
 
     region = regions[region_id]
     overview_tab, region_tab, hub_tab, history_tab = st.tabs(
-        ["Overview", "Edit region", "Edit hub", "History"]
+        ["Overview", "Edit region", "Edit hub", "History"],
+        key="vrp_active_tab",
+        on_change="rerun",
     )
     hubs = {hub.id: hub for hub in region.hubs}
 
@@ -223,20 +331,6 @@ def main() -> None:
         st.subheader(f"Edit defaults for {region.name}")
         st.caption("Changes are drafts until saved. Switching targets can discard unsaved inputs.")
         values = render_region_inputs(definitions, region, epoch)
-        changed = sum(values[key] != region.parameters[key] for key in values)
-        st.caption(f"Pending parameter changes: {changed}")
-        if st.button("Save region changes", key="vrp_save_region", type="primary"):
-            try:
-                count = repository.update_region(
-                    region.id, values, actor.strip(), expected_revision=revision
-                )
-            except (OSError, ValueError, KeyError) as exc:
-                report_save_error(exc)
-            else:
-                if count:
-                    refresh(f"Saved {count} parameter change(s).")
-                else:
-                    st.info("No changes detected")
 
     with hub_tab:
         if not hubs:
@@ -252,23 +346,6 @@ def main() -> None:
             st.caption("Only checked overrides are stored. Other values inherit region defaults.")
             st.caption("Changes are drafts until saved. Switching targets can discard them.")
             overrides = render_hub_inputs(definitions, region, hub, epoch)
-            changed = sum(
-                overrides.get(key) != hub.overrides.get(key)
-                for key in overrides.keys() | hub.overrides.keys()
-            )
-            st.caption(f"Explicit draft overrides: {len(overrides)} · Pending changes: {changed}")
-            if st.button("Save hub overrides", key="vrp_save_hub", type="primary"):
-                try:
-                    count = repository.update_hub(
-                        region.id, hub.id, overrides, actor.strip(), expected_revision=revision
-                    )
-                except (OSError, ValueError, KeyError) as exc:
-                    report_save_error(exc)
-                else:
-                    if count:
-                        refresh(f"Saved {count} override change(s).")
-                    else:
-                        st.info("No changes detected")
 
     with history_tab:
         rows = [event.model_dump() for event in store.history if event.region_id == region.id]
@@ -286,6 +363,30 @@ def main() -> None:
             )
         else:
             st.info("No changes have been recorded for this region and scope")
+
+    # Render all editors above to preserve their widget state. Only the active
+    # editor receives a save action in the pinned, global bottom container.
+    if region_tab.open:
+        changed = len(change_rows(definitions, region, values))
+        with st.bottom:
+            summary, save = st.columns([3, 1], vertical_alignment="center")
+            summary.markdown(f"**Region: {region.name}**")
+            summary.caption(f"Pending parameter changes: {changed}")
+            if save.button("Review & save", key="vrp_save_region", type="primary", width="stretch"):
+                request_review(definitions, region, values, actor, revision)
+    elif hub_tab.open and hubs:
+        changed = len(change_rows(definitions, region, overrides, hub))
+        with st.bottom:
+            summary, save = st.columns([3, 1], vertical_alignment="center")
+            summary.markdown(f"**Hub: {hub.name}**")
+            summary.caption(
+                f"Explicit draft overrides: {len(overrides)} · Pending changes: {changed}"
+            )
+            if save.button("Review & save", key="vrp_save_hub", type="primary", width="stretch"):
+                request_review(definitions, region, overrides, actor, revision, hub)
+
+    if "vrp_pending_save" in st.session_state:
+        confirm_changes(repository)
 
 
 if __name__ == "__main__":
