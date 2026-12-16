@@ -23,7 +23,7 @@ Reference local environment: Linux, Python 3.12.15, uv 0.13.4, Streamlit 1.68.0 
 | Docker reset and isolated resource cleanup | Pass | Final release candidate |
 | Sticky save toolbar | Visually accepted | Final UI, local browser |
 
-These are recorded developer-side results, not an independent certification. The final clean installation and Docker acceptance were repeated successfully on 16 December 2026. Remote CI and remaining manual browser checks are not yet verified in this record.
+These are recorded developer-side results, not an independent certification. The final clean installation and Docker acceptance were repeated successfully on 16 December 2026. Remote CI has passed. Remaining manual browser checks are not independently verified in this record.
 
 ## Regression progression
 
@@ -56,6 +56,16 @@ The recorded Docker build took 77 seconds on the reference
 development machine. This is an observed build duration,
 not a performance benchmark.
 
-Remote GitHub Actions verification remains pending.
+Remote GitHub Actions verification: PASS.
 Publication authorization must be established separately
 from automated confidentiality checks.
+
+
+## GitHub Actions verification
+
+Verified release candidate: `eed6fc6`.
+
+- [Push workflow](https://github.com/mohammadfarhanian/vrp-parameters-ui/actions/runs/49748114437): PASS (54 seconds)
+- [Pull request workflow](https://github.com/mohammadfarhanian/vrp-parameters-ui/actions/runs/49748119634): PASS (49 seconds)
+
+Both quality checks completed successfully.
